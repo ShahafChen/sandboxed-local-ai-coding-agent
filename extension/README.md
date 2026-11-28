@@ -18,15 +18,20 @@ extension/package.json        the extension itself (plus extension.js next to it
 ### The way the image does it (no npm, no network)
 
 [`scripts/build-vsix.sh`](../scripts/build-vsix.sh) writes the two XML files and zips them with
-`extension/`. It needs only `zip` and `python3`, so it runs inside the sandbox and at image build time:
+`extension/`. It needs only `zip` and `python3`, so it runs on the host, inside the sandbox and at image
+build time. It finds `extension/` relative to its own location (`scripts/../extension`), so run it from
+anywhere; the only argument is where to write the file (default `./local-agent-chat.vsix`):
 
 ```bash
-scripts/build-vsix.sh extension local-agent-chat.vsix
+scripts/build-vsix.sh                              # from the repo root -> ./local-agent-chat.vsix
+cd scripts && ./build-vsix.sh /tmp/local-agent-chat.vsix   # from anywhere, explicit output
 ```
 
-The Dockerfile runs exactly this and leaves the result at `/opt/agent/local-agent-chat.vsix`. The version
-in the manifest is read from `package.json`, so bump `"version"` there when you change the code: VS Code
-will not reinstall a `.vsix` with the same version over an installed one.
+The image keeps the same layout (`/opt/agent/scripts/` next to `/opt/agent/extension/`), runs
+`/opt/agent/scripts/build-vsix.sh /opt/agent/local-agent-chat.vsix` at build time, and you can rebuild it
+inside the container the same way. The version, display name and description in the manifest are read
+from `package.json`, so bump `"version"` there when you change the code: VS Code will not reinstall a
+`.vsix` with the same version over an installed one.
 
 ### The standard way (`vsce`, needs internet, run on the host)
 

@@ -1,8 +1,13 @@
 #!/bin/bash
 # Package the extension as a .vsix with plain zip (no npm/vsce, so nothing is fetched).
+# Usage: build-vsix.sh [OUT.vsix]   (default ./local-agent-chat.vsix). Works from any directory:
+# the extension is always the `extension/` folder next to this script's parent (repo root, or /opt/agent).
 set -euo pipefail
-src=$(cd "$1" && pwd); out=$(python3 -c 'import os,sys;print(os.path.abspath(sys.argv[1]))' "$2")
-ver=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['version'])" "$src/package.json")
+[ $# -le 1 ] || { echo "usage: $0 [OUT.vsix]" >&2; exit 2; }
+src=$(cd "$(dirname "$0")/../extension" && pwd)
+out=$(python3 -c 'import os,sys;print(os.path.abspath(sys.argv[1]))' "${1:-local-agent-chat.vsix}")
+field() { python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$src/package.json" "$1"; }
+ver=$(field version); name=$(field displayName); desc=$(field description)
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/extension"; cp "$src"/package.json "$src"/extension.js "$tmp/extension/"
 cat > "$tmp/[Content_Types].xml" <<'XML'
@@ -14,8 +19,8 @@ cat > "$tmp/extension.vsixmanifest" <<XML
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
     <Identity Language="en-US" Id="local-agent-chat" Version="$ver" Publisher="local"/>
-    <DisplayName>Local Agent Chat</DisplayName>
-    <Description xml:space="preserve">Read-only chat with the sandboxed local Ollama agent.</Description>
+    <DisplayName>$name</DisplayName>
+    <Description xml:space="preserve">$desc</Description>
     <Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.80.0"/></Properties>
   </Metadata>
   <Installation><InstallationTarget Id="Microsoft.VisualStudio.Code"/></Installation>

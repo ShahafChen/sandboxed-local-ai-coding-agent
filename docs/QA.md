@@ -172,7 +172,7 @@ or build it yourself on the host and install that
 (**Extensions → ··· → Install from VSIX… → Show Local**):
 
 ```bash
-cd ~/qa/sandboxed-local-ai-coding-agent && scripts/build-vsix.sh extension /tmp/local-agent-chat.vsix
+~/qa/sandboxed-local-ai-coding-agent/scripts/build-vsix.sh /tmp/local-agent-chat.vsix
 ```
 
 | # | Check | Pass |

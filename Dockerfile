@@ -32,9 +32,9 @@ COPY config/pip.conf /etc/pip.conf
 COPY scripts/firewall.sh scripts/entrypoint.sh scripts/test-firewall.sh /usr/local/bin/
 COPY agent/ /opt/agent/
 COPY extension/ /opt/agent/extension/
-COPY scripts/build-vsix.sh /tmp/build-vsix.sh
+COPY scripts/build-vsix.sh /opt/agent/scripts/build-vsix.sh
 RUN ln -s /opt/agent/review.py /usr/local/bin/agent-review \
-    && /tmp/build-vsix.sh /opt/agent/extension /opt/agent/local-agent-chat.vsix
+    && /opt/agent/scripts/build-vsix.sh /opt/agent/local-agent-chat.vsix
 
 EXPOSE 22
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

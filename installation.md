@@ -102,9 +102,16 @@ Then in PowerShell run `wsl --shutdown`, start Docker Desktop again, and check w
 ssh-keygen -t ed25519
 ```
 
-**4. Get the code** (PowerShell). The repo forces Unix line endings, so a normal clone is fine. If you
-cloned before 2026-11-29 and see `Syntax error on line 1` or a build failing with exit code 127, delete
-that clone and clone again.
+**4. Get the code** (PowerShell). The repo forces Unix line endings, so a fresh clone is fine. An older
+clone keeps its Windows (CRLF) line endings even after `git pull`, and `git diff` won't show them; check
+with `git ls-files --eol` (`w/crlf` means Windows endings). The containers cope with CRLF on their own, but
+the bash scripts you run on the host don't, so refresh an old clone once. It rewrites every tracked file
+and discards uncommitted changes to them; your `.env` is kept:
+
+```powershell
+git rm -r --cached -q .
+git reset --hard
+```
 
 ```powershell
 git clone https://github.com/ShahafChen/sandboxed-local-ai-coding-agent.git
@@ -237,7 +244,9 @@ repo and edit it. See [Rules and past PR comments](README.md#rules-and-past-pr-c
 | Symptom | Cause and fix |
 |---|---|
 | `required variable SSH_PUBKEY is missing a value` | The settings didn't reach compose: re-run the `export` lines in the same terminal, or check `.env` (Windows). |
-| `Syntax error on line 1`, or the build fails with exit code 127 (Windows) | A clone made before the line-ending fix. Delete it and clone again. |
+| proxy: `Syntax error on line 1`, or agent: `exec /usr/local/bin/entrypoint.sh: no such file or directory` (Windows) | Images built from CRLF files by an older version of this repo. `git pull`, then `docker compose down` and `docker compose up -d --build`: the images now strip CRLF while building. Refresh an old clone as in Windows step 4. |
+| proxy: `Address already in use` | An older `docker-compose.yml` let the agent take the proxy's fixed IP. `git pull`, then `docker compose down` (so the network is recreated) and `docker compose up -d`. |
+| Docker Desktop shows a log under the other container's name | Click the container: the name in its detail view is the right one. tinyproxy errors always come from `proxy`, `entrypoint.sh` errors from `agent`. |
 | `/workspace` is empty | `WORKSPACE` didn't reach compose. Check `docker compose config`: the `volumes` source must be your repo path. |
 | `requires more system memory` on the first review | Docker has less memory than the model needs: raise it (step 2) or pick a smaller model. |
 | **Apply** fails with "permission denied" (Linux) | Run the `setfacl` step for that repo. |

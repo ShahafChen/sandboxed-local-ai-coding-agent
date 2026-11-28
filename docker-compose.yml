@@ -6,7 +6,9 @@ networks:
   sandbox:
     internal: true
     ipam:
-      config: [{ subnet: 172.30.0.0/24 }]
+      # Dynamic addresses come from .128 up, so the proxy's fixed .2 can never be taken by the agent
+      # (otherwise whichever container starts first may grab it: "Address already in use").
+      config: [{ subnet: 172.30.0.0/24, ip_range: 172.30.0.128/25 }]
   egress: {}
 
 services:

@@ -56,9 +56,11 @@ MODEL_PROFILE=8gb
 MEM_LIMIT=8g
 ```
 
-Use forward slashes in `WORKSPACE`. The repo forces LF line endings through `.gitattributes`; if you cloned
-before that existed (any start error like `Syntax error on line 1` or `bad interpreter`), delete the folder
-and clone again.
+Use forward slashes in `WORKSPACE`. The repo forces LF line endings through `.gitattributes`, and the images
+strip CRLF while building, so a Windows checkout can't break the containers. A clone made before
+`.gitattributes` existed still keeps CRLF after `git pull` (`git ls-files --eol` shows `w/crlf`), which
+breaks the bash scripts you run on the host: refresh it once with `git rm -r --cached -q .` and
+`git reset --hard`. Full steps: [installation.md](installation.md#windows).
 
 | Build arg / env | Values | Default | Notes |
 |---|---|---|---|

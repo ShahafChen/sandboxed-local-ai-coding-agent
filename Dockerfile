@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # The model is baked in at build time: at runtime the firewall blocks the Ollama registry.
 COPY config/models /etc/agent-models
-RUN MODEL="${OLLAMA_MODEL:-$(awk -v k="$MODEL_FAMILY $MODEL_PROFILE" '$2" "$3==k{print $1}' /etc/agent-models)}" \
+RUN MODEL="${OLLAMA_MODEL:-$(tr -d '\r' < /etc/agent-models | awk -v k="$MODEL_FAMILY $MODEL_PROFILE" '$2" "$3==k{print $1}')}" \
     && { [ -n "$MODEL" ] || { echo "no model for MODEL_FAMILY=$MODEL_FAMILY MODEL_PROFILE=$MODEL_PROFILE; see config/models" >&2; exit 1; }; } \
     && echo "$MODEL" > /etc/agent-model \
     && (OLLAMA_HOST=127.0.0.1:11434 ollama serve >/dev/null 2>&1 &) \
@@ -36,7 +36,11 @@ COPY scripts/firewall.sh scripts/entrypoint.sh scripts/test-firewall.sh /usr/loc
 COPY agent/ /opt/agent/
 COPY extension/ /opt/agent/extension/
 COPY scripts/build-vsix.sh /opt/agent/scripts/build-vsix.sh
-RUN ln -s /opt/agent/review.py /usr/local/bin/agent-review \
+# Strip CR: a Windows checkout can still hold CRLF files (e.g. an old clone that was only pulled), and CRLF
+# breaks shebangs ("exec ... no such file or directory") and sshd's config.
+RUN sed -i 's/\r$//' /usr/local/bin/*.sh /opt/agent/scripts/build-vsix.sh /opt/agent/review.py \
+        /etc/ssh/sshd_config.d/agent.conf /etc/pip.conf \
+    && ln -s /opt/agent/review.py /usr/local/bin/agent-review \
     && /opt/agent/scripts/build-vsix.sh /opt/agent/local-agent-chat.vsix
 
 EXPOSE 22

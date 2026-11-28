@@ -30,6 +30,9 @@ inside the container.
 
 ## Quick start
 
+> **First time?** Follow the step-by-step guide for your OS: **[installation.md](installation.md)**
+> (Linux, Windows, macOS). The commands below are the short version.
+
 ```bash
 export SSH_PUBKEY="$(cat ~/.ssh/id_ed25519.pub)"
 export WORKSPACE=~/code                      # host folder mounted at /workspace

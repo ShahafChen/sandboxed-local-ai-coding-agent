@@ -50,6 +50,25 @@ The proxy is the only container on both networks.
 
 ---
 
+## Why two containers?
+
+| Container | What it is | Networks |
+|---|---|---|
+| `agent` | Everything you use: Ollama + model, `review.py`, sshd, VS Code's server, your repo | `sandbox` only |
+| `proxy` | 16 MB Alpine: `tinyproxy` (the whitelist) + `socat` (forwards your SSH to the agent) | `sandbox` + `egress` |
+
+- **Isolation is per container.** Docker gives anything on the `internal` network no route out, and nothing
+  inside the agent can undo that: not root, not an iptables change.
+- **But a fully cut-off box can't reach pypi or accept your SSH.** So one small container sits on both sides:
+  - pip: agent → `proxy:8888` → whitelist check → pypi
+  - SSH: your machine → `127.0.0.1:2222` → socat → agent:22
+- **Why not run the proxy inside the agent?** Root in the agent could stop it, edit the whitelist or go
+  around it, and the host-side layer couldn't exist. In its own container, the agent can only *ask* it.
+
+Day to day it's one unit: `docker compose up / stop / down` handles both.
+
+---
+
 ## What runs where
 
 | Piece | Lives in | Does | Source |
@@ -145,5 +164,5 @@ Verify: `scripts/test-isolation-host.sh` (host side) and `test-firewall.sh` (ins
 - Packages from pypi run inside the sandbox: they can't phone home, but they can read `/workspace`.
 - It's a container, not a VM: a kernel escape would bypass it.
 
-More: [README](README.md) · [model comparison](docs/models.md) · [QA walkthrough](docs/QA.md) ·
-[extension](extension/README.md)
+More: [README](README.md) · [installation](installation.md) · [model comparison](docs/models.md) ·
+[QA walkthrough](docs/QA.md) · [extension](extension/README.md)

@@ -24,7 +24,10 @@ RUN MODEL="${OLLAMA_MODEL:-$(awk -v k="$MODEL_FAMILY $MODEL_PROFILE" '$2" "$3==k
 ENV OLLAMA_HOST=127.0.0.1:11434 \
     OLLAMA_CONTEXT_LENGTH=8192
 
+# safe.directory: on Linux/Windows hosts /workspace is owned by the host user, not dev; git would refuse
+# the repo and review.py would silently fall back to the default rules. Single-user container, so allow all.
 RUN useradd -m -s /bin/bash dev && usermod -p '*' dev \
+    && git config --system --add safe.directory '*' \
     && ssh-keygen -A && mkdir -p /run/sshd
 
 COPY config/sshd.conf /etc/ssh/sshd_config.d/agent.conf

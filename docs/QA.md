@@ -28,13 +28,16 @@ git clone https://github.com/ShahafChen/audio-workstation.git
 ```
 
 **Linux host only** (not needed on macOS, where Docker Desktop maps file ownership): the container's `dev`
-user (uid 1001) can't write to, or run git in, a folder your host user owns. Apply then fails, and the
-review silently uses the default rules instead of this repo's. For this throwaway clone, open it up now,
-and run the `safe.directory` line in step 6:
+user (uid 1001) can't write to a folder your host user owns, so Apply would fail. For this throwaway
+clone, open it up:
 
 ```bash
 chmod -R a+rwX ~/qa/audio-workstation
 ```
+
+**Windows:** clone with Git for Windows as usual. The repo's `.gitattributes` keeps LF line endings; if you
+cloned before it existed and see `Syntax error on line 1` or a build failing with exit code 127, delete
+the clone and clone again. Steps 1, 2 and 5–7 work in Git Bash; step 3 has a PowerShell alternative.
 
 ## 2. Give audio-workstation its review rules
 
@@ -88,6 +91,18 @@ export SSH_PUBKEY="$(cat ~/.ssh/id_ed25519.pub)"    # or id_rsa.pub: the key VS 
 export WORKSPACE=~/qa/audio-workstation
 OLLAMA_MODEL=devstral-small-2:24b MEM_LIMIT=20g ./up.sh   # or the line for your memory from step 0
 docker compose ps
+```
+
+**Windows (PowerShell):** instead of the `export` lines and `up.sh`, create `.env` next to
+`docker-compose.yml`, then run `docker compose up -d --build` and `docker compose ps`:
+
+```
+SSH_PUBKEY=ssh-ed25519 AAAA...your key... you@pc
+WORKSPACE=C:/Users/you/qa/audio-workstation
+OLLAMA_MODEL=devstral-small-2:24b
+MODEL_FAMILY=devstral
+MODEL_PROFILE=16gb
+MEM_LIMIT=20g
 ```
 
 Pass: `up.sh` prints the model, family, profile and memory limit; `docker compose ps` shows `agent` and
@@ -156,12 +171,6 @@ Add to VS Code user settings (JSON):
 
 **Remote-SSH: Connect to Host… → local-agent**, then **File → Open Folder → `/workspace`**.
 
-Linux host only, in the remote window's terminal (see step 1):
-
-```bash
-git config --global --add safe.directory /workspace
-```
-
 Install the extension. Either use the copy baked into the image (in the remote window's terminal):
 
 ```bash
@@ -179,7 +188,7 @@ or build it yourself on the host and install that
 |---|---|---|
 | E1 | Extensions view | "Local Agent" listed under **SSH: local-agent – Installed**, not under Local |
 | E2 | Host: `scripts/audit-extension.sh` | `extension audit: ok` |
-| E3 | Remote terminal: `cd /workspace && git status --short` | only `?? .agent/`. If git says "dubious ownership", run the Linux `safe.directory` line above. |
+| E3 | Remote terminal: `cd /workspace && git status --short` | only `?? .agent/`. An empty `/workspace` means `WORKSPACE` didn't reach compose: check `docker compose config \| grep -A2 volumes`. |
 
 ## 7. Extension tests
 

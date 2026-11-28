@@ -41,6 +41,22 @@ MODEL_FAMILY=gemma MODEL_PROFILE=8gb ./up.sh # or pick by family/profile
 `up.sh` looks the model up in [`config/models`](config/models), derives the defaults, and runs
 `docker compose up -d --build`. Anything you export yourself wins, e.g. `MEM_LIMIT=20g` for Devstral.
 
+**Windows.** `export` and `./up.sh` need a bash shell. From PowerShell, put the settings in a `.env` file
+next to `docker-compose.yml` (compose reads it on every OS; it's git-ignored) and run
+`docker compose up -d --build`:
+
+```
+SSH_PUBKEY=ssh-ed25519 AAAA...your key... you@pc
+WORKSPACE=C:/Users/you/code/my-repo
+MODEL_FAMILY=qwen
+MODEL_PROFILE=8gb
+MEM_LIMIT=8g
+```
+
+Use forward slashes in `WORKSPACE`. The repo forces LF line endings through `.gitattributes`; if you cloned
+before that existed (any start error like `Syntax error on line 1` or `bad interpreter`), delete the folder
+and clone again.
+
 | Build arg / env | Values | Default | Notes |
 |---|---|---|---|
 | `MODEL_FAMILY` | `qwen`, `gemma`, `devstral` | `qwen` | Docker build arg and compose env |
@@ -48,6 +64,7 @@ MODEL_FAMILY=gemma MODEL_PROFILE=8gb ./up.sh # or pick by family/profile
 | `OLLAMA_MODEL` | any Ollama tag, e.g. `qwen2.5-coder:14b`, `gemma4:12b`, `devstral-small-2:24b` | from the table | overrides family/profile; `up.sh` derives the profile from it |
 | `MEM_LIMIT` | e.g. `8g`, `16g`, `20g` | `MODEL_PROFILE` as `g` | hard memory cap of the agent container |
 | `OLLAMA_CONTEXT_LENGTH` | tokens | `8192` | raise if you have RAM to spare |
+| `OLLAMA_KEEP_ALIVE` | duration, e.g. `0`, `5m`, `30m`, `-1` | `5m` | how long the model stays in memory after a review; see [Resource usage](#resource-usage) |
 | `WORKSPACE`, `SSH_PORT` | path, port | `./workspace`, `2222` | |
 
 Model defaults (`config/models`):
@@ -122,6 +139,40 @@ file is saved before the review, and the rewrite needs the file twice in the mod
 URL, any network-looking code, or a second subprocess. The webview's CSP has no `connect-src`, so the webview
 can't make requests either. The extension runs on the remote (`extensionKind: workspace`), so even a bug would
 hit the sandbox.
+
+## Resource usage
+
+The model only uses CPU while a review runs, and only holds memory for a while after one. Measured on the
+agent container with `docker stats` (0.5B test model, `OLLAMA_KEEP_ALIVE=20s` to keep the test short):
+
+| State | CPU | Memory |
+|---|---|---|
+| Container running, no review yet | 0 % | ~15 MB: Ollama is up, no model loaded |
+| During a review | every core it can get (420 % here) | the model's full size |
+| After the review, model still held | 0 % | still the model's full size |
+| After `OLLAMA_KEEP_ALIVE` expires | 0 % | ~18 MB: model unloaded |
+
+Memory while a model is held, estimated from the model sizes: about 5–6 GB for `qwen2.5-coder:7b` and
+`gemma4:e2b`, about 9–10 GB for `qwen2.5-coder:14b` and `gemma4:12b`, about 16 GB for Devstral.
+
+- **Nothing runs unless you ask.** The extension isn't even loaded until you run **Local Agent: Open**, and
+  it never reviews in the background. The only other trigger is the optional pre-commit hook: every commit
+  runs a review and loads the model, just like a click.
+- **Other processes are small.** The proxy container uses a few MB. VS Code's server inside the agent
+  typically uses a few hundred MB while you're connected (not measured here).
+- **Docker Desktop (macOS/Windows)** may keep showing its VM as large for a while after the model unloads,
+  because the VM doesn't always return freed memory to the host right away.
+
+Set `OLLAMA_KEEP_ALIVE` like any other setting (`export`, or `.env` on Windows), then `docker compose up -d`:
+
+| Value | Effect |
+|---|---|
+| `5m` (default) | the next review within 5 minutes skips the cold load |
+| `0` | unload right after every review: lowest memory, every review pays the cold load |
+| `30m`, `2h` | keep the model ready longer while you work |
+| `-1` | never unload |
+
+To free everything, `docker compose stop`; `docker compose start` brings it back without a rebuild.
 
 ## Rules and past PR comments
 

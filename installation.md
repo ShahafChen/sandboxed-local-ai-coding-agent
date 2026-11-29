@@ -64,6 +64,12 @@ export WORKSPACE=~/code/my-repo
 # OLLAMA_MODEL=qwen2.5-coder:14b ./up.sh                # or a bigger model from the table
 ```
 
+**NVIDIA GPU (optional).** Install the driver and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html),
+run `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`, check with
+`docker run --rm --gpus all ubuntu nvidia-smi`, then start with `GPU=nvidia ./up.sh`. More:
+[GPU mode](README.md#gpu-mode).
+
 **7. Verify the sandbox.**
 
 ```bash
@@ -137,6 +143,15 @@ MEM_LIMIT=8g
 To use a model by tag instead, add `OLLAMA_MODEL=qwen2.5-coder:14b` and set the matching
 `MODEL_PROFILE` / `MEM_LIMIT` from the table.
 
+**NVIDIA GPU (optional).** With a current NVIDIA driver, Docker Desktop's WSL 2 backend passes the GPU through
+on its own. Add this line to `.env` (Windows separates the files with `;`):
+
+```
+COMPOSE_FILE=docker-compose.yml;docker-compose.gpu.yml
+```
+
+More: [GPU mode](README.md#gpu-mode).
+
 **6. Start it** (PowerShell).
 
 ```powershell
@@ -181,6 +196,7 @@ cd sandboxed-local-ai-coding-agent
 ```
 
 **5. Start it.** No file-permission step is needed: Docker Desktop maps file ownership for the container.
+There is no GPU mode on macOS: Docker can't reach the Apple GPU, so the model runs on the CPU.
 
 ```bash
 export SSH_PUBKEY="$(cat ~/.ssh/id_ed25519.pub)"
@@ -212,6 +228,7 @@ Host local-agent
   User dev
   IdentityFile ~/.ssh/id_ed25519
   IdentitiesOnly yes
+  PreferredAuthentications publickey,password
 ```
 
 **2. VS Code settings.** Open **Preferences: Open User Settings (JSON)** and add these. The first two are
@@ -224,8 +241,8 @@ required: the container can't download the VS Code server or extensions itself.
 ```
 
 **3. Connect.** **Remote-SSH: Connect to Host… → local-agent**, then **File → Open Folder → `/workspace`**.
-You should see your repo. If the key is refused, VS Code asks for a password instead: it's `dev`, or
-whatever you set in `SSH_PASSWORD`. Then see [Troubleshooting](#troubleshooting) to fix the key.
+You should see your repo. VS Code tries your key first (that's the `PreferredAuthentications` line); if the
+agent refuses it, VS Code asks for a password instead: it's `dev`, or whatever you set in `SSH_PASSWORD`. Then see [Troubleshooting](#troubleshooting) to fix the key.
 
 **4. Install the extension** from the remote window's terminal:
 
@@ -257,6 +274,9 @@ repo and edit it. See [Rules and past PR comments](README.md#rules-and-past-pr-c
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` after a rebuild | A rebuild can generate new host keys. Forget the old one: `ssh-keygen -R "[127.0.0.1]:2222"`, then connect again. |
 | ssh: `Connection refused` | `docker compose ps` must show both containers running. If port 2222 is taken, set `SSH_PORT` and update `Port` in the SSH config. |
 | Remote-SSH hangs on "Downloading VS Code Server" | The two `remote.*` settings from step 2 are missing. |
+| The Local Agent tab says `Nothing to review` | The git diff is empty. New files count only after `git add`. With several repos open, click into a file of the one to review first. |
+| `could not select device driver "nvidia"` | GPU mode, but Docker can't see an NVIDIA GPU. Linux: install the NVIDIA Container Toolkit and restart Docker. Windows: update the NVIDIA driver. Or go back to CPU: drop `GPU=nvidia`, or the `COMPOSE_FILE` line in `.env`. |
+| GPU mode, but `docker compose exec agent ollama ps` shows `100% CPU` | The GPU isn't visible in the container: `docker compose exec agent nvidia-smi` must list it. A `CPU/GPU` split instead means the model is too big for the GPU's memory. |
 
 **Update:** `git pull`, then `docker compose up -d --build` (seconds, unless the model changed).
 **Stop / start:** `docker compose stop` / `docker compose start`.

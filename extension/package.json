@@ -1,8 +1,8 @@
 {
   "name": "local-agent-chat",
   "displayName": "Local Agent",
-  "description": "Rule-based and general code review from the sandboxed local Ollama agent, shown as a VS Code diff. No network code.",
-  "version": "0.2.0",
+  "description": "Rule-based and general code review of your whole git diff by the sandboxed local Ollama agent, shown as VS Code diffs. No network code.",
+  "version": "0.3.0",
   "publisher": "local",
   "license": "MIT",
   "engines": { "vscode": "^1.80.0" },

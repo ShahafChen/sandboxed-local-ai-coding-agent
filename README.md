@@ -8,8 +8,8 @@ inside the container.
 
 ## Goals
 
-1. **Local assistant, not a cloud service.** The model runs on CPU inside the container; the weights are baked
-   into the image at build time. No API key, no account, no telemetry, nothing to subscribe to.
+1. **Local assistant, not a cloud service.** The model runs inside the container, on the CPU or, optionally,
+   your NVIDIA GPU; the weights are baked into the image at build time. No API key, no account, no telemetry, nothing to subscribe to.
 2. **Sandboxed by construction.** The agent container has no route to the internet at all. The only way out
    is a separate proxy container with a **configurable whitelist** of hostnames, which by default holds
    nothing but pypi, so Python packages can still be installed. Everything inside the agent container, the
@@ -72,6 +72,7 @@ breaks the bash scripts you run on the host: refresh it once with `git rm -r --c
 | `OLLAMA_KEEP_ALIVE` | duration, e.g. `0`, `5m`, `30m`, `-1` | `5m` | how long the model stays in memory after a review; see [Resource usage](#resource-usage) |
 | `WORKSPACE`, `SSH_PORT` | path, port | `./workspace`, `2222` | |
 | `SSH_PASSWORD` | any string | `dev` | password login for `dev`, the fallback when the key is refused |
+| `GPU` | `cpu`, `nvidia` | `cpu` | `up.sh` only: `nvidia` runs the model on the host's NVIDIA GPU; see [GPU mode](#gpu-mode) |
 
 Model defaults (`config/models`):
 
@@ -94,6 +95,38 @@ docker compose exec -u dev agent test-firewall.sh       # inside, as dev
 docker compose exec agent test-firewall.sh              # inside, as root
 ```
 
+## GPU mode
+
+By default the model runs on the CPU. With an NVIDIA GPU, hand it to the agent and reviews get much faster:
+
+```bash
+GPU=nvidia ./up.sh                                                            # env var, through up.sh
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build  # the same, as compose flags
+```
+
+Without `up.sh` (Windows), add this line to `.env` instead; every `docker compose` command then includes
+the GPU file (the separator is `;` on Windows, `:` on Linux and macOS):
+
+```
+COMPOSE_FILE=docker-compose.yml;docker-compose.gpu.yml
+```
+
+[`docker-compose.gpu.yml`](docker-compose.gpu.yml) only adds a GPU device reservation to the agent, the
+compose form of `docker run --gpus all`. The image doesn't change: Ollama ships the CUDA runtime. Neither
+does the network: the sandbox and its tests are exactly the same.
+
+| Host | What you need |
+|---|---|
+| Linux | NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`. Check: `docker run --rm --gpus all ubuntu nvidia-smi` |
+| Windows | Docker Desktop with the WSL 2 backend and a current NVIDIA driver; nothing to install inside WSL |
+| macOS | Not possible: Docker can't reach the Apple GPU, so the model runs on the CPU |
+| AMD GPUs | Not supported here (it needs Ollama's ROCm image) |
+
+Check it's used: after a review, `docker compose exec agent ollama ps` shows `100% GPU` under `PROCESSOR`.
+A split like `40%/60% CPU/GPU` means the model doesn't fit in the GPU's memory: pick a smaller one. `100% CPU`
+means the GPU isn't visible: `docker compose exec agent nvidia-smi` should list it. Leave `MEM_LIMIT` as it
+is; with the weights in GPU memory the container just uses less of it.
+
 ## Connect VS Code
 
 `~/.ssh/config`:
@@ -105,7 +138,11 @@ Host local-agent
   User dev
   IdentityFile ~/.ssh/id_ed25519
   IdentitiesOnly yes
+  PreferredAuthentications publickey,password
 ```
+
+The last line sets the order: your key first, and only if the agent refuses it does VS Code ask for the
+password (`dev`, or your `SSH_PASSWORD`).
 
 VS Code user settings. These are required, because the container can't download the VS Code server or
 extensions itself:
@@ -120,7 +157,7 @@ Then run **Remote-SSH: Connect to Host… → local-agent** and open `/workspace
 
 ## The extension
 
-The source is two files in [`extension/`](extension), about 120 lines with no dependencies and **no network
+The source is two files in [`extension/`](extension), about 240 lines with no dependencies and **no network
 code at all**: it runs `/opt/agent/review.py` and shows the output. The image packs it into
 `/opt/agent/local-agent-chat.vsix` ([how](extension/README.md)). Install it once, from the remote window's
 terminal:
@@ -129,18 +166,31 @@ terminal:
 code --install-extension /opt/agent/local-agent-chat.vsix
 ```
 
-**Local Agent: Open** (Cmd+Shift+P) opens a tab with two buttons. Both act on the file you last clicked into,
-run only when clicked (nothing runs in the background), and open the result as a VS Code diff, current file on
-the left, suggestions on the right, like a git diff:
+**Local Agent: Open** (Cmd+Shift+P) opens a tab with two buttons. Each one reviews **every file in your git
+diff, staged and unstaged**, one file after another, and only when clicked: nothing runs in the background.
+New files count once you `git add` them; deleted and binary files are skipped.
 
 - **CR against team rules**: fixes violations of `.agent/rules.md` and past PR comments. Each change carries a
   `CR: <rule> - <why>` comment so you can see which rule triggered it.
 - **General CR**: the model's own suggestions, not tied to the rules: clearer names, organization, comments
   that explain why, docstrings.
 
-Nothing touches your file until you click **Apply suggestions to file** in the tab; **Discard** drops them. The
-file is saved before the review, and the rewrite needs the file twice in the model context, so files over
-~12k characters are refused (raise `OLLAMA_CONTEXT_LENGTH` and `MAX_FILE_CHARS` in `review.py` if needed).
+The model sees the whole file but is told to change only the lines in your diff, so code you didn't touch
+stays as it is. While it runs, a progress bar shows which file it's on (`Reviewing 2 of 5 · app/jobs.py`), the
+elapsed time and a **Cancel** button; VS Code's status bar shows the same. Each file is listed as it finishes:
+
+| Row | Meaning |
+|---|---|
+| ● file name | Suggestions ready. **Diff** (or the name) opens them as a VS Code diff, current file on the left, suggestions on the right; **Apply** writes them to the file; **Discard** drops them |
+| ✓ | No changes suggested, or applied |
+| ✕ | Failed, with the reason underneath, e.g. the file is too large |
+
+**Apply all** and **Discard all** act on every file with suggestions. Nothing touches a file until you apply.
+Files are saved before the review, and **Apply** refuses if the file changed after its review, because writing
+the old suggestions would undo your newer edits: run the review again. The rewrite needs the file twice in the
+model context, so files over ~12k characters are refused (raise `OLLAMA_CONTEXT_LENGTH` and `MAX_FILE_CHARS` in
+`review.py` if needed). If the model gets stuck in a loop, `review.py` stops it at about twice the file's
+length and reports that, rather than handing you a cut-off file.
 
 **Audit it.** `scripts/audit-extension.sh` fails if the extension gains a file, a dependency, a new `require`, a
 URL, any network-looking code, or a second subprocess. The webview's CSP has no `connect-src`, so the webview
@@ -149,7 +199,8 @@ hit the sandbox.
 
 ## Resource usage
 
-The model only uses CPU while a review runs, and only holds memory for a while after one. Measured on the
+The model only uses CPU (or, in [GPU mode](#gpu-mode), the GPU) while a review runs, and only holds memory
+for a while after one. Measured on the
 agent container with `docker stats` (0.5B test model, `OLLAMA_KEEP_ALIVE=20s` to keep the test short):
 
 | State | CPU | Memory |
@@ -245,7 +296,8 @@ Read that as "the complete list of places the sandbox can reach". `/etc/pip.conf
 `proxy:8888`, so `pip install` works and nothing else does. Filtering by hostname is deliberate: pypi sits
 behind a shared CDN, so allowing its IP addresses would allow thousands of other sites on the same CDN. To
 allow another host, add a regex line and rebuild the proxy (`docker compose up -d --build proxy`). Every
-line you add is a hole; keep the list short.
+line you add is a hole; keep the list short. Every request the proxy handles is logged with its verdict; see
+[The traffic log](#the-traffic-log).
 
 ### Layer 2: the firewall inside the agent ([`scripts/firewall.sh`](scripts/firewall.sh))
 
@@ -308,6 +360,44 @@ a raw IP and a DNS lookup all blocked. Run them after every rebuild and after an
 For a second opinion, `docker compose exec agent iptables -L -v -n` shows the rules and their packet
 counters, and `docker network inspect` shows `"Internal": true`.
 
+### The traffic log
+
+The proxy logs every request the agent sends it, one line each, with the action taken:
+
+```
+2026-11-29T21:57:21Z PASS  172.30.0.129 CONNECT files.pythonhosted.org:443
+2026-11-29T21:57:21Z BLOCK 172.30.0.129 CONNECT example.com:443 (not on the allowlist)
+2026-11-29T21:57:23Z BLOCK 172.30.0.129 CONNECT pypi.org:22 (port 22 not allowed, only 443)
+2026-11-29T21:58:02Z ERROR 172.30.0.129 CONNECT pypi.org:443 (allowed, but the connection failed: ...)
+```
+
+`PASS` means on the allowlist and forwarded, `BLOCK` means refused (the reason is in brackets), `ERROR` means
+allowed, but the connection out failed, e.g. because the host is offline. Times are UTC. The address is the
+agent's, or that of the throwaway container `test-isolation-host.sh` starts.
+
+View or save it from the repo folder on the host:
+
+```bash
+docker compose logs proxy                                            # everything so far
+docker compose logs -f proxy                                         # follow it live
+docker compose logs --since 1h proxy                                 # the last hour
+docker compose logs --no-log-prefix proxy | grep BLOCK               # refusals only
+docker compose logs --no-log-prefix --no-color proxy > traffic.log   # save to a file
+```
+
+In PowerShell, use `| Select-String BLOCK` and `| Set-Content traffic.log`. In Docker Desktop: **Containers →
+proxy → Logs**, which has a search box.
+
+- **Out of the agent's reach.** The proxy writes the log and Docker stores it on the host, so nothing in the
+  agent, root included, can edit or delete it.
+- **Kept as long as the proxy container exists**: through `stop`/`start` and restarts. `docker compose down`,
+  or an `up --build` that recreates the proxy, starts a new log, so save it first if you need it.
+- **Only what reaches the proxy.** A direct connection, a raw IP or a DNS lookup is dropped by the agent's
+  firewall and Docker's internal network before it leaves the agent (that's what `test-firewall.sh` proves),
+  so it never gets a line here. SSH sessions come from your machine, not from the agent, and aren't listed.
+- [`proxy/traffic.awk`](proxy/traffic.awk) turns tinyproxy's own log into these lines; startup messages and
+  errors pass through unchanged.
+
 ### What the sandbox does not do
 
 - Packages installed from pypi run inside the sandbox: they can't phone home, but they can read `/workspace`.
@@ -317,5 +407,7 @@ counters, and `docker network inspect` shows `"Internal": true`.
 - The workspace mount is read-write by design, so the agent's suggestions can be applied. Commit inside the
   container or on the host as you prefer; pushing has to happen on the host, because the container can't
   reach your git remote.
+- GPU mode passes the GPU device and NVIDIA's driver libraries into the agent. The network stays exactly as
+  it is, but more kernel and driver code is reachable from inside the container.
 - It is a container, not a VM. A kernel escape would bypass all of this. If that is in your threat model, run
   the whole stack inside a VM.

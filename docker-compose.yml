@@ -36,6 +36,7 @@ services:
   proxy:
     build: ./proxy
     image: local-ai-agent-proxy
+    init: true  # the CMD is a pipeline, so sh is PID 1; tini forwards docker stop to it
     networks:
       sandbox: { ipv4_address: 172.30.0.2 }
       egress: {}

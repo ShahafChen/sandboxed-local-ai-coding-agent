@@ -160,6 +160,7 @@ Host local-agent
   User dev
   IdentityFile ~/.ssh/id_ed25519
   IdentitiesOnly yes
+  PreferredAuthentications publickey,password
 ```
 
 Add to VS Code user settings (JSON):
@@ -194,7 +195,7 @@ or build it yourself on the host and install that
 ## 7. Extension tests
 
 Open the tab with **Cmd/Ctrl+Shift+P → Local Agent: Open**. For every test, write down how long the review
-took. Reset after each test with `git checkout app tests` in the remote terminal.
+took. Reset after each test with `git reset -q && git checkout app tests` in the remote terminal.
 
 **T1: rules, several violations at once.** Paste at the end of `app/main.py` and save:
 
@@ -206,23 +207,27 @@ def rename_song(song_id: str, new_name: str):
     return {"id": new_name}
 ```
 
-Click into `main.py`, then click **CR against team rules**.
+Click **CR against team rules**. It reviews every file in the git diff, here just `app/main.py`.
 
-- While it runs: the status says `Reviewing main.py (rules)…` and both buttons are disabled.
-- A diff tab opens, titled `main.py: current ↔ rules suggestions`, with your file on the left and the
-  suggestions on the right.
+- While it runs: a progress bar with `Reviewing 1 of 1 · app/main.py`, a running clock and **Cancel**; both
+  buttons are disabled, and VS Code's status bar says `Local Agent: reviewing 1/1: main.py`.
+- When it's done, `main.py` is listed with **Diff**, **Apply** and **Discard**. Click **Diff**: a diff tab
+  opens, titled `main.py: current ↔ rules suggestions`, with your file on the left and the suggestions on
+  the right.
 - Pass: the right side has `# CR: <rule> - <why>` lines above the changed block, citing rules 1 (raw id
   path, use `_song`), 2 (`os.rename` in a route), 3 (renaming a song folder), 7 (query param instead of
   a Pydantic body) and 11 (no docstring). Score how many of the five it found.
-- Pass: nothing outside the pasted block differs (scroll the whole diff).
+- Pass: nothing outside the pasted block differs (scroll the whole diff): the model is told to change only
+  the lines in your diff.
 - Pass: `git diff --stat` still shows only your 5 pasted lines, so the file wasn't touched yet.
 
-**T2: Discard.** Click **Discard**. Pass: status `Discarded.`, `git diff` unchanged.
+**T2: Discard.** Click **Discard** on the `main.py` row. Pass: the row says `Discarded`, `git diff` unchanged.
 
-**T3: Apply.** Run T1 again, then click **Apply suggestions to file**. Pass: status `Applied to main.py.`,
-the editor shows the suggested code, and `git diff app/main.py` shows the model's version. Reset.
+**T3: Apply.** Run T1 again, then click **Apply**. Pass: the row says `Applied`, the editor shows the
+suggested code, and `git diff app/main.py` shows the model's version. Reset.
 
-**T4: rules in another file.** Paste at the end of `app/jobs.py`:
+**T4: the whole diff, staged and unstaged.** Paste the T1 snippet into `app/main.py` again (leave it
+unstaged), and paste this at the end of `app/jobs.py`, then `git add app/jobs.py`:
 
 ```python
 TIMEOUT = 600
@@ -232,27 +237,44 @@ def probe(path):
     return out.stdout
 ```
 
-Pass: `CR:` lines for rule 5 (argument list, no `shell=True`), rule 6
-(`os.environ.get("…", 600)`) and rule 11 (docstring). Bonus if a CR comment mentions `.env` and the README
-table (rule 6), which it can't edit itself.
+Click **CR against team rules**. Pass: both files are listed and reviewed one after the other
+(`Reviewing 1 of 2`, then `2 of 2`, the bar filling up); each gets its own **Diff** / **Apply** / **Discard**,
+and **Apply all** / **Discard all** appear. Pass for `jobs.py`: `CR:` lines for rule 5 (argument list, no
+`shell=True`), rule 6 (`os.environ.get("…", 600)`) and rule 11 (docstring). Bonus if a CR comment mentions
+`.env` and the README table (rule 6), which it can't edit itself. Click **Discard all**, then reset with
+`git reset -q && git checkout app`.
 
-**T5: false positives.** With nothing changed, run **CR against team rules** on `tests/test_core.py`. Pass:
-`No changes suggested for test_core.py.`, or a diff you'd accept. Count every `CR:` line that isn't a real
-rule violation.
+**T5: false positives.** Add a rule-abiding change: a one-line docstring to any test in
+`tests/test_core.py`. Run **CR against team rules**. Pass: `No changes suggested`, or a diff you'd accept.
+Count every `CR:` line that isn't a real rule violation. Reset.
 
-**T6: general review.** Run **General CR** on `app/library.py`. Pass: the diff adds docstrings, comments or
-clearer names; it has **no** `CR:` lines; no condition, return value or call changes meaning. Discard.
+**T6: general review.** Add a small helper without a docstring at the end of `app/library.py`, e.g.
+`def song_count(): return len(list(SONGS.iterdir()))`. Run **General CR**, then **Diff**. Pass: the diff adds a
+docstring, comments or clearer names to the helper; it has **no** `CR:` lines; the rest of the file is
+unchanged, and no condition, return value or call changes meaning. Discard and reset.
 
-**T7: which file does it review?** Click into `app/library.py`, then click the Local Agent tab, then press a
-button. Pass: the status names `library.py`, not the tab or an old diff.
+**T7: nothing to review.** With a clean tree (`git status` shows nothing), click either button. Pass: the tab
+says `Nothing to review: the git diff is empty`, and no model runs. Then create `app/new_scratch.py` with a
+function in it: still nothing to review until you `git add` it; after that it's listed. Remove it with
+`git rm -qf app/new_scratch.py`.
 
-**T8: file too large.** In the remote terminal: `cat app/jobs.py app/main.py > big_scratch.py`. Open it and
-run either button. Pass: status `big_scratch.py is 16… chars; the model context fits about 12000…`, and no
-diff opens. Then `rm big_scratch.py`.
+**T8: file too large, others still reviewed.** In the remote terminal:
+`cat app/jobs.py app/main.py > big_scratch.py && git add big_scratch.py`, and paste the T1 snippet into
+`app/main.py`. Run either button. Pass: `big_scratch.py` shows ✕ `Failed` with `big_scratch.py is 16… chars;
+the model context fits about 12000…` underneath, and `main.py` still gets its suggestions. Then
+`git rm -qf big_scratch.py` and reset.
+
+**T8b: Cancel.** Paste the T1 snippet into `main.py` and the T4 snippet into `jobs.py`, start a review and
+click **Cancel** while the first file runs. Pass: within a second both rows say `Skipped`, the buttons work
+again, and the `docker stats` CPU (see T9) drops back to ~0 %. Reset.
+
+**T8c: Apply refuses a stale suggestion.** Paste the T1 snippet, run **CR against team rules**, and before
+applying, add a line to `main.py` and save. Then click **Apply**. Pass: the row says ✕ `Failed` with `The file
+changed after the review. Run the review again.`, and your new line is still in the file. Reset.
 
 **T9: nothing runs in the background.** On the host, run `docker stats $(docker compose ps -q agent)`. Open,
 edit and save files and switch tabs for a minute. Pass: CPU stays near 0 % and only climbs after a button
-click, then drops again once the diff appears.
+click, then drops again once the review finishes.
 
 **T10: pre-commit review from the terminal.** Paste the T1 and T4 snippets again, then in the remote
 terminal:
@@ -284,6 +306,11 @@ python3 -m pip download -q --no-deps -d /tmp/p six && echo pip-ok
 ```
 
 Pass: `blocked`, `no-dns`, `pip-ok`.
+
+**T13: the traffic log.** In the remote terminal, `curl -s -x http://proxy:8888 https://github.com`. Then on
+the host: `docker compose logs --no-log-prefix proxy | tail`. Pass: a `BLOCK … CONNECT github.com:443 (not
+on the allowlist)` line, `PASS … CONNECT files.pythonhosted.org:443` from T12's pip download, and no line at
+all for T12's direct `curl https://github.com`, which the agent's firewall dropped before it reached the proxy.
 
 ## 8. What to record
 

@@ -2,7 +2,7 @@
 
 Sizes are the Ollama Q4 downloads (`ollama.com/library`, checked 2026-11-26). "Container RAM" is the
 `MEM_LIMIT` the model needs at the default `OLLAMA_CONTEXT_LENGTH=8192`; `./up.sh` sets it from the profile.
-Everything runs on CPU, so speed is relative, not measured.
+Speeds are relative and assume the CPU (the default), not measured. [GPU mode](../README.md#gpu-mode) makes every model faster.
 
 | `OLLAMA_MODEL` | `MODEL_FAMILY` / `MODEL_PROFILE` | Disk | Container RAM | Relative speed |
 |---|---|---|---|---|

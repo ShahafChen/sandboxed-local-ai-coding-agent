@@ -1,0 +1,15 @@
+# GPU mode: gives the agent the host's NVIDIA GPUs, so Ollama runs the model there instead of on the CPU.
+# Same image (Ollama ships the CUDA runtime); no network change. Turn it on with one of:
+#   GPU=nvidia ./up.sh
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml in .env (Windows: ; instead of :)
+# Needs the NVIDIA driver and the NVIDIA Container Toolkit on the host (Docker Desktop on Windows: WSL2 backend).
+services:
+  agent:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

@@ -24,7 +24,7 @@ flowchart LR
 
     subgraph proxyc["proxy container<br/>(the only way out)"]
         socat["socat<br/>:2222 → agent:22"]
-        tiny["tinyproxy :8888<br/>whitelist: pypi"]
+        tiny["tinyproxy :8888<br/>whitelist: pypi<br/>logs PASS / BLOCK"]
     end
 
     subgraph agentc["agent container<br/>(internal network: no route out)"]
@@ -73,12 +73,12 @@ Day to day it's one unit: `docker compose up / stop / down` handles both.
 
 | Piece | Lives in | Does | Source |
 |---|---|---|---|
-| Ollama + model | agent | Runs Qwen / Gemma / Devstral on CPU | `Dockerfile`, `config/models` |
-| `review.py` | agent | Builds the prompt from rules + code, calls the model | `agent/review.py` |
-| Extension | agent (VS Code server side) | Two buttons → diff → Apply | `extension/` |
-| sshd | agent | Login as `dev`, by key or password (`dev`) | `config/sshd.conf` |
+| Ollama + model | agent | Runs Qwen / Gemma / Devstral on CPU, or an NVIDIA GPU | `Dockerfile`, `config/models`, `docker-compose.gpu.yml` |
+| `review.py` | agent | Lists the changed files; builds the prompt from rules + diff + code, calls the model | `agent/review.py` |
+| Extension | agent (VS Code server side) | Two buttons → every file in the git diff → diffs → Apply | `extension/` |
+| sshd | agent | Login as `dev`: key first, then password (`dev`) | `config/sshd.conf` |
 | Firewall | agent | iptables: everyone, root included, may reach only the proxy | `scripts/firewall.sh` |
-| tinyproxy + socat | proxy | Whitelisted HTTPS out; SSH in | `proxy/` |
+| tinyproxy + socat | proxy | Whitelisted HTTPS out, every request logged PASS / BLOCK; SSH in | `proxy/` |
 
 ---
 
@@ -93,22 +93,27 @@ sequenceDiagram
     participant Diff as VS Code diff
 
     You->>Tab: click CR against team rules
-    Tab->>Script: --rewrite FILE --mode rules
-    Script->>Script: read .agent/rules.md and pr-comments.md
-    Script->>Model: POST 127.0.0.1:11434/api/chat
-    Model-->>Script: rewritten file
-    Script-->>Tab: suggested file
+    Tab->>Script: --changed
+    Script-->>Tab: files in the git diff (staged + unstaged)
+    loop each file, with a progress bar and Cancel
+        Tab->>Script: --rewrite FILE --mode rules
+        Script->>Script: rules + pr-comments + the file's diff
+        Script->>Model: POST 127.0.0.1:11434/api/chat
+        Model-->>Script: file with the changed lines reviewed
+        Script-->>Tab: suggestion
+    end
+    You->>Tab: Diff on a file
     Tab->>Diff: open current vs suggestions
-    You->>Tab: Apply or Discard
-    Tab->>Diff: write the file only on Apply
+    You->>Tab: Apply or Discard (one file, or all)
 ```
 
-Two modes:
+The file is written only on Apply. Two modes:
 
 - **Rules**: fix violations of the team rules and past PR comments; each change is tagged `CR: <rule> - <why>`.
 - **General**: clarity, structure, comments, docstrings.
 
-Nothing runs in the background, only on a click.
+Nothing runs in the background, only on a click. The model sees the whole file but changes only the lines in
+your diff.
 
 ---
 
@@ -123,7 +128,8 @@ Nothing runs in the background, only on a click.
 | **4. SSH shape** | `AllowTcpForwarding local` | Tunnelling out through your machine (`-R`) |
 | **5. No network code** | audit script | The extension ever growing a network call |
 
-The whitelist is one file, `proxy/allowlist`: one regex per line, then rebuild the proxy.
+The whitelist is one file, `proxy/allowlist`: one regex per line, then rebuild the proxy. Every request through
+the proxy is logged as `PASS` or `BLOCK`: `docker compose logs proxy`.
 
 ---
 
@@ -132,6 +138,7 @@ The whitelist is one file, `proxy/allowlist`: one regex per line, then rebuild t
 ```bash
 export SSH_PUBKEY="$(cat ~/.ssh/id_ed25519.pub)" WORKSPACE=~/code
 OLLAMA_MODEL=qwen2.5-coder:14b ./up.sh     # derives MODEL_PROFILE=16gb, MEM_LIMIT=16g
+GPU=nvidia ./up.sh                         # optional: run the model on an NVIDIA GPU
 ```
 
 | Family | 8 GB | 16 GB |
@@ -154,14 +161,18 @@ Verify: `scripts/test-isolation-host.sh` (host side) and `test-firewall.sh` (ins
 | Extension has **zero network code** | It only runs `review.py`; easy to audit |
 | `.vsix` built with **zip**, not npm | Works inside the sandbox; no package manager needed |
 | Suggestions as a **diff** | Familiar like git, and nothing changes without you |
+| Review **the git diff**, not whole files | Suggestions stay on what you changed; untouched code isn't rewritten |
+| Traffic log kept **outside the agent** | Root in the agent can't edit or erase the record |
 
 ---
 
 ## Limits
 
-- CPU only: a review takes seconds to minutes, depending on the model.
+- CPU by default: a review takes seconds to minutes per file, depending on the model. GPU mode needs NVIDIA
+  (not on macOS).
 - Files over ~12k characters are refused (the file has to fit twice in the context).
 - Packages from pypi run inside the sandbox: they can't phone home, but they can read `/workspace`.
+- The traffic log sees only what reaches the proxy; direct attempts are dropped before they get there.
 - It's a container, not a VM: a kernel escape would bypass it.
 
 More: [README](README.md) · [installation](installation.md) · [model comparison](docs/models.md) ·

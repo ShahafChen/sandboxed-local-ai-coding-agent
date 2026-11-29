@@ -1,8 +1,8 @@
 # Local Agent extension
 
-Two files, no dependencies, no network code: [`extension.js`](extension.js) runs `/opt/agent/review.py` on the
-file you last clicked into and opens the result as a VS Code diff; [`package.json`](package.json) declares
-the one command, `Local Agent: Open`. `scripts/audit-extension.sh` fails if anything network-shaped ever
+Two files, no dependencies, no network code: [`extension.js`](extension.js) asks `/opt/agent/review.py` for
+the files in your git diff (staged and unstaged), runs it on each one in turn with a progress bar, and opens
+each result as a VS Code diff; [`package.json`](package.json) declares the one command, `Local Agent: Open`. `scripts/audit-extension.sh` fails if anything network-shaped ever
 appears here.
 
 ## Building the `.vsix`

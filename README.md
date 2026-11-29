@@ -230,7 +230,77 @@ Set `OLLAMA_KEEP_ALIVE` like any other setting (`export`, or `.env` on Windows),
 | `30m`, `2h` | keep the model ready longer while you work |
 | `-1` | never unload |
 
-To free everything, `docker compose stop`; `docker compose start` brings it back without a rebuild.
+To free everything, `docker compose stop`; `docker compose start` brings it back without a rebuild. To lower
+these numbers or get faster reviews, see [Optimizing](#optimizing).
+
+## Optimizing
+
+Where the memory and the time go, so you know which knob to turn:
+
+- **Memory** = the model's weights (fixed by the model you pick) + the context cache (grows with
+  `OLLAMA_CONTEXT_LENGTH`).
+- **Time per file** = loading the model (only if it was unloaded) + reading the prompt + writing the answer.
+  On a CPU, writing dominates, and the tab's reviews write back the **whole file**: a review takes about as
+  long as the file is long, however small your change.
+
+Measure your setup first, so you can tell whether a change helped:
+
+```bash
+docker compose exec agent sh -c 'ollama run --verbose "$(cat /etc/agent-model)" "Write a Python function that parses a date." 2>&1 >/dev/null | grep -E "load duration|eval rate"'
+```
+
+`load duration` is the cold load; `eval rate` is how many tokens a second the model writes. A file takes
+about one token per 3–4 characters, so a 300-line file (~10,000 characters, ~3,000 tokens) at 8 tokens/s
+takes about 6 minutes.
+
+### Faster feedback
+
+1. **Use the GPU.** [GPU mode](#gpu-mode) is the biggest single speed-up, if you have an NVIDIA card.
+2. **Pick a smaller model.** On a CPU, writing speed falls roughly in proportion to model size:
+   `qwen2.5-coder:7b` writes about twice as fast as `qwen2.5-coder:14b`, and `gemma4:e2b` is the fastest.
+   What you give up for it: [docs/models.md](docs/models.md).
+3. **Keep the model loaded while you work.** The first review after the model unloads pays the cold load,
+   reading several GB from disk. `OLLAMA_KEEP_ALIVE=30m` or `2h` keeps it ready between reviews.
+4. **Keep the diff small.** The tab reviews every changed file in turn, and each costs about its full length.
+   Commit or `git stash` unrelated changes before you click, and split very long files: they're slow, and
+   over ~12k characters they're refused anyway.
+5. **Use the terminal for a quick check.** `agent-review` reviews your staged changes and streams a list of
+   findings as the model writes them, instead of whole files, so the first finding shows up much sooner. Use
+   the tab when you want diffs ready to apply.
+6. **Keep the rules short.** In rules mode, `.agent/rules.md` and `.agent/pr-comments.md` go into the prompt
+   for every file. Keep the rules that matter and prune old PR comments; **General CR** doesn't send them.
+7. **Give Docker your cores.** Ollama uses every core it gets. On macOS, raise Docker Desktop's
+   **Settings → Resources → CPU limit**; on Windows (WSL 2) it gets all cores unless `.wslconfig` sets
+   `processors=`. Check with `docker info --format '{{.NCPU}}'`.
+
+### Less memory and CPU
+
+1. **Unload the model after each review** with `OLLAMA_KEEP_ALIVE=0`. Lowest memory, but every review pays
+   the cold load: the opposite trade to tip 3 above.
+2. **Halve the context cache.** Add these two lines under `agent:` → `environment:` in
+   `docker-compose.yml` (indented like the others), then run `docker compose up -d`:
+
+   ```yaml
+   OLLAMA_FLASH_ATTENTION: "1"
+   OLLAMA_KV_CACHE_TYPE: q8_0
+   ```
+
+   The cache is then stored in 8 bits instead of 16, so it takes half the memory, usually with no visible
+   change in quality. On the 0.5B test model the loaded size went from 732 MB to 686 MB; the saving grows
+   with the model and the context.
+3. **Shrink the context, if your files are small.** `OLLAMA_CONTEXT_LENGTH=4096` instead of `8192` frees
+   part of the cache (0.5B test model: 732 MB → 630 MB, several times more on 7B–14B models). But a rewrite
+   has to fit the file twice, so this only works for files up to ~6k characters: set `MAX_FILE_CHARS` in
+   `agent/review.py` to `6000` and rebuild, so bigger files get a clear error instead of a broken rewrite.
+   Raising the context does the reverse: more memory, bigger files.
+4. **Cap the agent's CPU** to keep your machine responsive while a review runs, at the cost of slower
+   reviews: `docker update --cpus 4 $(docker compose ps -q agent)` (until the container is recreated), or a
+   lower CPU limit in Docker Desktop.
+5. **Stop it when you're done.** `docker compose stop` frees everything; `docker compose start` brings it
+   back in seconds.
+
+Leave `OLLAMA_NUM_PARALLEL` at its default of 1: the tab reviews one file at a time, and every extra slot
+reserves another context cache (4 slots: 732 MB → 1.0 GB on the test model).
 
 ## Rules and past PR comments
 

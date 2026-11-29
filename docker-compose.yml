@@ -29,6 +29,7 @@ services:
       SSH_PUBKEY: ${SSH_PUBKEY:?export SSH_PUBKEY="$(cat ~/.ssh/id_ed25519.pub)"}
       OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-8192}
       OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-5m}  # how long the model stays in memory after a review
+      SSH_PASSWORD: ${SSH_PASSWORD:-dev}           # password login for dev, the fallback to the key
     volumes:
       - ${WORKSPACE:-./workspace}:/workspace
 

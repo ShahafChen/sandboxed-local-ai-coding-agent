@@ -211,6 +211,7 @@ Host local-agent
   Port 2222
   User dev
   IdentityFile ~/.ssh/id_ed25519
+  IdentitiesOnly yes
 ```
 
 **2. VS Code settings.** Open **Preferences: Open User Settings (JSON)** and add these. The first two are
@@ -223,7 +224,8 @@ required: the container can't download the VS Code server or extensions itself.
 ```
 
 **3. Connect.** **Remote-SSH: Connect to Host… → local-agent**, then **File → Open Folder → `/workspace`**.
-You should see your repo.
+You should see your repo. If the key is refused, VS Code asks for a password instead: it's `dev`, or
+whatever you set in `SSH_PASSWORD`. Then see [Troubleshooting](#troubleshooting) to fix the key.
 
 **4. Install the extension** from the remote window's terminal:
 
@@ -250,6 +252,9 @@ repo and edit it. See [Rules and past PR comments](README.md#rules-and-past-pr-c
 | `/workspace` is empty | `WORKSPACE` didn't reach compose. Check `docker compose config`: the `volumes` source must be your repo path. |
 | `requires more system memory` on the first review | Docker has less memory than the model needs: raise it (step 2) or pick a smaller model. |
 | **Apply** fails with "permission denied" (Linux) | Run the `setfacl` step for that repo. |
+| `Permission denied (publickey…)` | Compare fingerprints. The agent logs the key it installed: `docker compose logs agent \| grep "ssh:"`. Your key: `ssh-keygen -lf ~/.ssh/id_ed25519.pub`. After a failed login, `docker compose logs agent` also shows `Failed publickey … SHA256:…`, the key VS Code actually offered. Same fingerprints but refused, or no `Failed publickey` line at all: the client never sent your key; run `ssh -v local-agent` and look for `UNPROTECTED PRIVATE KEY FILE` (Windows: run `icacls $HOME\.ssh\id_ed25519 /inheritance:r` and `icacls $HOME\.ssh\id_ed25519 /grant:r "$($env:USERNAME):(R)"`). Meanwhile, log in with the password. |
+| `ssh: ERROR: SSH_PUBKEY is not a valid public key` in the agent log | `SSH_PUBKEY` must be the whole single line of the `.pub` file (`ssh-ed25519 AAAA… you@pc`), not the private key or a fingerprint. |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` after a rebuild | A rebuild can generate new host keys. Forget the old one: `ssh-keygen -R "[127.0.0.1]:2222"`, then connect again. |
 | ssh: `Connection refused` | `docker compose ps` must show both containers running. If port 2222 is taken, set `SSH_PORT` and update `Port` in the SSH config. |
 | Remote-SSH hangs on "Downloading VS Code Server" | The two `remote.*` settings from step 2 are missing. |
 

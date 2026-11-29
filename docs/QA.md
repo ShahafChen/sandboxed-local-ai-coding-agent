@@ -159,6 +159,7 @@ Host local-agent
   Port 2222
   User dev
   IdentityFile ~/.ssh/id_ed25519
+  IdentitiesOnly yes
 ```
 
 Add to VS Code user settings (JSON):

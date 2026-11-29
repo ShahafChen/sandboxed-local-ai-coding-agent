@@ -76,7 +76,7 @@ Day to day it's one unit: `docker compose up / stop / down` handles both.
 | Ollama + model | agent | Runs Qwen / Gemma / Devstral on CPU | `Dockerfile`, `config/models` |
 | `review.py` | agent | Builds the prompt from rules + code, calls the model | `agent/review.py` |
 | Extension | agent (VS Code server side) | Two buttons → diff → Apply | `extension/` |
-| sshd | agent | Key-only login as `dev` | `config/sshd.conf` |
+| sshd | agent | Login as `dev`, by key or password (`dev`) | `config/sshd.conf` |
 | Firewall | agent | iptables: everyone, root included, may reach only the proxy | `scripts/firewall.sh` |
 | tinyproxy + socat | proxy | Whitelisted HTTPS out; SSH in | `proxy/` |
 

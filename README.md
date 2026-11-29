@@ -71,6 +71,7 @@ breaks the bash scripts you run on the host: refresh it once with `git rm -r --c
 | `OLLAMA_CONTEXT_LENGTH` | tokens | `8192` | raise if you have RAM to spare |
 | `OLLAMA_KEEP_ALIVE` | duration, e.g. `0`, `5m`, `30m`, `-1` | `5m` | how long the model stays in memory after a review; see [Resource usage](#resource-usage) |
 | `WORKSPACE`, `SSH_PORT` | path, port | `./workspace`, `2222` | |
+| `SSH_PASSWORD` | any string | `dev` | password login for `dev`, the fallback when the key is refused |
 
 Model defaults (`config/models`):
 
@@ -103,6 +104,7 @@ Host local-agent
   Port 2222
   User dev
   IdentityFile ~/.ssh/id_ed25519
+  IdentitiesOnly yes
 ```
 
 VS Code user settings. These are required, because the container can't download the VS Code server or
@@ -272,8 +274,10 @@ sshd never comes up, so a broken firewall means no container, not an open one.
 
 SSH is the only door in, and it is shaped so it can't become a door out:
 
-- Key-only, user `dev` only, published on `127.0.0.1:2222` by the proxy, so nothing else on your network
-  can reach it, and the agent container itself publishes nothing.
+- User `dev` only, by key (`SSH_PUBKEY`) or password (`SSH_PASSWORD`, default `dev`), published on
+  `127.0.0.1:2222` by the proxy, so nothing else on your network can reach it, and the agent container
+  itself publishes nothing. `dev` has no sudo, so the password doesn't open the firewall either. The
+  agent's log shows the fingerprint of the installed key at startup and of every key sshd refuses.
 - **Remote port forwarding (`-R`) is disabled.** With it, a process in the container could open a listener on
   your Mac and tunnel through your Mac's internet access, defeating every layer above. Local forwarding (`-L`)
   stays on because VS Code Remote-SSH needs it, and it only lets your Mac reach into the container, not the
